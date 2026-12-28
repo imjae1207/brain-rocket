@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>뇌파 로켓</title>
+<style>
+@font-face { font-family: Jua; src: url(data:font/woff2;base64,@@FONT@@) format("woff2"); }
+:root { --paper: #fff3dc; --ink: #3a1d3d; --soft: #7a5a72; --berry: #e8446d; --mint: #1f9c86; --mustard: #f4b63a; --line: #e5cfae; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #2a1a4a; }
+body { font: 16px/1.5 "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--ink); word-break: keep-all; }
+h1, h2, .jua, button, output { font-family: Jua, "Malgun Gothic", "Noto Sans KR", sans-serif; font-weight: 400; }
+[hidden] { display: none !important; }
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.paper { background: var(--paper); border-radius: 14px; box-shadow: 0 5px 0 rgba(40, 12, 45, .28); }
+button { font-size: 1rem; line-height: 1.2; color: var(--ink); background: #fffaf0; border: 2px solid var(--ink); border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+button:hover { background: #ffe3a3; }
+button:active { transform: translateY(2px); }
+:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+
+.top { position: fixed; top: 16px; left: 16px; right: 16px; display: flex; gap: 12px; align-items: flex-start; pointer-events: none; }
+.top > * { pointer-events: auto; }
+.top h1 { font-size: 1.6rem; line-height: 1; padding: 13px 18px; }
+.stats { display: flex; gap: 20px; padding: 10px 18px; font-size: .95rem; margin: 0 auto; white-space: nowrap; align-items: baseline; }
+.stats b { font: 400 1.55rem/1 Jua, sans-serif; display: inline-block; min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.tools { display: flex; gap: 8px; }
+
+/* 집중과 이완을 우유 잔으로 보여 준다 */
+.cups { position: fixed; left: 24px; top: 100px; width: 172px; padding: 14px 16px 12px; text-align: center; }
+.cuprow { display: flex; justify-content: space-around; }
+.aim { display: block; margin-top: 12px; padding-top: 8px; border-top: 2px dotted var(--line); }
+.aim output { font-size: 1.35rem; color: #b81f49; }
+.aim input { width: 100%; display: block; }
+.aim small { font-size: .82rem; }
+.cups span { display: block; font-size: .9rem; }
+.cups b { display: block; font: 400 1.7rem/1.1 Jua, sans-serif; }
+.cup { position: relative; width: 58px; height: 150px; margin: 6px auto 0; clip-path: polygon(0 0, 100% 0, 86% 100%, 14% 100%); background: #ecd9bb; }
+.milk { position: absolute; inset: 0; transform-origin: bottom; transform: scaleY(0); background: #ff8fab; }
+.mint .milk { background: #7fd9c4; }
+.goal { position: absolute; left: 0; right: 0; height: 3px; background: var(--ink); }
+
+.map { position: fixed; right: 24px; top: 100px; bottom: 150px; width: 122px; padding: 18px 0; max-height: 520px; }
+.map ol { position: relative; height: 100%; list-style: none; padding: 0; margin: 0 14px; border-left: 3px dashed #c9a77c; }
+.map li { position: absolute; left: 12px; transform: translateY(50%); font: 400 1rem/1 Jua, sans-serif; color: var(--soft); white-space: nowrap; }
+.map li::before { content: ""; position: absolute; left: -20px; top: 1px; width: 13px; height: 13px; border-radius: 50%; background: var(--paper); border: 3px solid #c9a77c; }
+.map li.done { color: var(--ink); }
+.map li.done::before { background: var(--mustard); border-color: var(--ink); }
+#mapRocket { position: absolute; left: -13px; bottom: 0; width: 23px; height: 30px; transform: translateY(50%); }
+
+.talk { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: min(760px, calc(100% - 48px)); min-height: 92px; padding: 10px 22px 10px 12px; transition: opacity .2s; }
+.talk.quiet { opacity: 0; }
+.talk canvas { width: 76px; height: 76px; flex: none; }
+.talk small { display: block; font-size: .85rem; color: var(--soft); }
+.talk p { font: 400 1.5rem/1.3 Jua, sans-serif; }
+
+.mission { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); padding: 12px 22px 14px; text-align: center; min-width: 300px; }
+.mission h2 { font-size: 1.45rem; line-height: 1.2; }
+.alarm { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); padding: 14px 28px 16px; text-align: center; background: #c4203f; color: #fff; }
+.alarm h2 { font-size: 2rem; line-height: 1.2; }
+.mission.relax { background: #d9f5ec; }
+.bar { height: 14px; border-radius: 7px; background: #e2c9a4; margin-top: 8px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--berry); transform: scaleX(0); transform-origin: left; }
+.relax .bar { background: #a9d8c9; } .relax .bar i { background: var(--mint); }
+
+.intro { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); width: min(500px, calc(100% - 32px)); padding: 18px 26px 20px; text-align: center; }
+.intro h2 { font-size: 1.9rem; line-height: 1.25; text-wrap: balance; }
+.intro p { margin-top: 6px; text-wrap: balance; }
+.count { position: fixed; inset: 0; display: grid; place-items: center; padding-bottom: 38vh; font: 400 min(30vh, 240px)/1 Jua, sans-serif; color: var(--paper); text-shadow: 0 10px 0 rgba(40, 12, 45, .45); pointer-events: none; }
+.count span { animation: pop .9s both; }
+@keyframes pop { from { transform: scale(1.7) rotate(-9deg); opacity: 0; } 25% { transform: none; opacity: 1; } to { opacity: .9; } }
+
+.tray { position: fixed; left: 24px; bottom: 26px; width: 262px; padding: 12px 14px; font-size: .92rem; }
+.switch { display: flex; gap: 6px; }
+.switch button { flex: 1; padding: 7px 6px; }
+.switch [aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.tray label { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.tray input[type=range] { flex: 1; min-width: 0; }
+.tray p { margin-top: 8px; line-height: 1.4; }
+#portBtn { width: 100%; margin-top: 8px; }
+.sound { position: fixed; right: 16px; top: 62px; padding: 5px 14px; font-family: Jua, sans-serif; background: var(--mustard); border: 0; }
+input { accent-color: var(--berry); }
+
+.panel { position: fixed; top: 76px; right: 16px; width: 320px; max-height: calc(100% - 100px); overflow: auto; padding: 20px; z-index: 5; }
+.panel h2 { font-size: 1.35rem; margin-bottom: 8px; }
+.panel h2:not(:first-child) { margin-top: 20px; }
+.row { display: block; margin-top: 12px; }
+.row > span { display: flex; justify-content: space-between; }
+.row input[type=range] { width: 100%; }
+.row input[type=text] { width: 100%; font: inherit; color: inherit; padding: 8px 10px; border: 2px solid var(--line); border-radius: 8px; background: #fffaf0; }
+.check { display: inline-flex; gap: 6px; align-items: center; margin: 10px 14px 0 0; }
+.records { list-style: none; padding: 0; }
+.records li { display: flex; gap: 10px; padding: 7px 0; border-bottom: 2px dotted var(--line); }
+.records .who { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.records .new { color: #b81f49; font-weight: 700; }
+
+dialog { margin: auto; border: 0; padding: 0; width: min(540px, calc(100% - 32px)); color: var(--ink); background: var(--paper); border-radius: 18px; box-shadow: 0 10px 0 rgba(40, 12, 45, .4); overflow: hidden; }
+dialog::backdrop { background: rgba(42, 20, 60, .45); }
+.ticket-top { background: var(--berry); color: #fff; padding: 20px 26px 22px; border-bottom: 4px dashed var(--paper); }
+.ticket-top h2 { font-size: 2.2rem; line-height: 1.15; }
+.ticket-body { padding: 18px 26px 24px; }
+.scores { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.scores dt { font-size: .85rem; color: var(--soft); }
+.scores dd { margin: 0; font: 400 1.6rem/1.2 Jua, sans-serif; }
+#nextText { margin: 14px 0 10px; }
+@media (max-width: 900px) { .top h1, .map { display: none; } .stats { margin: 0; gap: 10px; } .talk { bottom: 12px; } .tray { bottom: 124px; } }
+@media (max-width: 1400px) and (min-width: 901px) { .talk { left: 304px; right: 150px; width: auto; transform: none; } }
+@media (max-height: 640px) { .cup { height: 70px; } }
+@media (prefers-reduced-motion: reduce) { .count span { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="우유갑 로켓이 아기 별을 태우고 옥상에서 별나라까지 날아가는 종이 인형극 무대"></canvas>
+
+<header class="top">
+  <h1 class="paper">뇌파 로켓</h1>
+  <div class="stats paper"><span>남은 시간 <b id="timeText">60</b>초</span><span>별나라까지 <b id="leftText">0</b>km</span><span>별사탕 <b id="candyText">0</b>개</span></div>
+  <div class="tools"><button id="soundBtn" aria-pressed="true">소리 끄기</button><button id="pauseBtn">잠깐 멈춤</button><button id="panelBtn" aria-expanded="false">설정과 기록</button></div>
+</header>
+
+<section class="cups paper" aria-label="뇌파 값">
+  <div class="cuprow"><div><span>집중</span><b id="attText">0</b><div class="cup"><div class="milk" id="attFill"></div><div class="goal" id="goalLine"></div></div></div>
+  <div class="mint"><span>이완</span><b id="medText">0</b><div class="cup"><div class="milk" id="medFill"></div></div></div></div>
+  <label class="aim"><span>발사 집중도 <output id="targetOut"></output></span><input type="range" id="targetInput" min="1" max="100" aria-describedby="aimNote"><small id="aimNote">이보다 낮아지면 추락!</small></label>
+</section>
+
+<nav class="map paper" aria-label="여행 지도"><ol id="mapList"></ol></nav>
+
+<section class="intro paper" id="intro"><h2 id="introTitle"></h2><p id="introText"></p></section>
+<div class="count" id="count" aria-hidden="true"></div>
+<section class="mission paper" id="mission" hidden><h2 id="missionTitle"></h2><p id="missionText"></p><div class="bar"><i id="missionBar"></i></div></section>
+
+<section class="alarm paper" id="alarm" role="alert" hidden><h2>추락 중!</h2><p id="alarmText"></p></section>
+
+<section class="tray paper">
+  <div class="switch"><button id="testModeBtn" aria-pressed="true">연습</button><button id="realModeBtn" aria-pressed="false">실제 뇌파</button></div>
+  <div id="testPanel">
+    <label>집중 <input type="range" id="attSlider" min="0" max="100" value="0"><output id="attOut">0</output></label>
+    <label>이완 <input type="range" id="medSlider" min="0" max="100" value="40"><output id="medOut">40</output></label>
+    <p>키보드 ↑ ↓ 는 집중, ← → 는 이완</p>
+    <label><input type="checkbox" id="autoCheck"> 저절로 움직이기</label>
+  </div>
+  <div id="realPanel" hidden><button id="portBtn" hidden>헤드밴드 고르기</button><p id="realHelp"></p></div>
+</section>
+
+<section class="talk paper quiet" id="talk"><canvas id="face" width="152" height="152"></canvas><div role="status"><small id="talkWho"></small><p id="talkText"></p></div></section>
+<div class="sound paper" id="soundHint" hidden>아무 키나 한 번 누르면 이야기 소리가 나와요</div>
+
+<aside class="panel paper" id="panel" hidden>
+  <h2>설정</h2>
+  <label class="row"><span>이름</span><input type="text" id="nameInput" maxlength="10" autocomplete="off" placeholder="탑승자"></label>
+  <label class="row"><span>로켓 힘 <output id="powerOut"></output></span><input type="range" id="powerInput" min="0.5" max="2" step="0.1"></label>
+  <div><label class="check"><input type="radio" name="seconds" value="60"> 60초</label><label class="check"><input type="radio" name="seconds" value="90"> 90초</label></div>
+  <label class="check"><input type="checkbox" id="musicCheck"> 배경 음악</label>
+  <h2>오늘 TOP 3</h2>
+  <p id="recordTitle"></p>
+  <ol class="records" id="recordList"></ol>
+  <p style="margin-top:14px"><button id="resetBtn">처음부터</button> <button id="clearBtn">기록 지우기</button></p>
+</aside>
+
+<dialog id="resultDialog" aria-labelledby="gradeText">
+  <div class="ticket-top"><p id="resultName"></p><h2 id="gradeText"></h2><p id="gradeMessage"></p></div>
+  <div class="ticket-body">
+    <dl class="scores"><div><dt>점수</dt><dd id="resultScore"></dd></div><div><dt>날아간 거리</dt><dd id="resultAlt"></dd></div><div><dt>별사탕</dt><dd id="resultCandy"></dd></div><div><dt>평균 집중</dt><dd id="resultAvg"></dd></div></dl>
+    <h2 style="font-size:1.2rem">오늘 TOP 3</h2>
+    <ol class="records" id="resultRecords"></ol>
+    <p id="nextText"></p>
+    <button id="closeBtn">바로 준비하기</button>
+  </div>
+</dialog>
+
+<script type="application/json" id="lineData">@@LINES@@</script>
+<script>
+"use strict";
+@@JS@@
+</script>
+</body>
+</html>

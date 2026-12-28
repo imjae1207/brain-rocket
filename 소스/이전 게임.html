@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>뇌파 로켓</title>
+<style>
+/* ── 색깔 모음: 여기만 바꾸면 전체 색이 바뀐다 ── */
+:root {
+  --bg: #0a0d26;
+  --panel: #151a42;
+  --panel-2: #20275c;
+  --line: #343d7d;
+  --text: #f6f2e6;
+  --muted: #b4badf;
+  --fire: #ff7a45;      /* 로켓·주요 버튼 */
+  --focus: #ffd25e;     /* 집중도 */
+  --relax: #7fe0c3;     /* 이완도 */
+  --bad: #ff8f8f;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; padding: 14px;
+  display: flex; flex-direction: column; gap: 14px;
+  background: var(--bg); color: var(--text);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  line-height: 1.5; word-break: keep-all;
+}
+h1, h2, p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* ── 위쪽 막대 ── */
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; }
+.top h1 { font-size: 1.9rem; font-weight: 900; letter-spacing: -.04em; }
+.name { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.name input {
+  width: 9.5em; padding: 8px 12px; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+}
+.number { display: flex; align-items: baseline; gap: 8px; color: var(--muted); white-space: nowrap; }
+.number b {
+  min-width: 2ch; text-align: right; color: var(--text);
+  font-size: 2.3rem; line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums;
+}
+#altText { min-width: 4.4ch; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.btn {
+  padding: 10px 18px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2); font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn.main { background: var(--fire); border-color: var(--fire); color: #2a0d02; }
+.btn.main:hover:not(:disabled) { background: #ff9468; }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ── 가운데: 무대 + 오른쪽 패널 ── */
+.layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; min-height: 0; }
+.stage { position: relative; overflow: hidden; border-radius: 18px; min-height: 480px; background: #0b1035; }
+.stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+.status {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 9px; max-width: calc(100% - 28px);
+  padding: 7px 16px; border-radius: 99px; background: rgba(10, 13, 38, .82); font-weight: 700;
+}
+.status i { flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--muted); }
+.status[data-state="good"] i { background: #6fe39a; }
+.status[data-state="bad"]  i { background: var(--bad); }
+
+/* 세로 막대 게이지 */
+.gauge {
+  position: absolute; top: 66px; bottom: 16px; width: 74px; padding: 10px 0;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: rgba(10, 13, 38, .72); border-radius: 14px;
+}
+.gauge.left { left: 14px; }
+.gauge.right { right: 14px; }
+.gauge span { font-size: .95rem; font-weight: 700; }
+.gauge b { font-size: 1.6rem; line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; }
+.tube { position: relative; flex: 1; width: 26px; border-radius: 13px; background: #080a1f; }
+.tube .clip { position: absolute; inset: 0; border-radius: 13px; overflow: hidden; }
+.fill { position: absolute; inset: 0; transform-origin: bottom; transform: scaleY(0); transition: transform .2s linear; }
+.left .fill { background: var(--focus); }
+.right .fill { background: var(--relax); }
+.goal { position: absolute; left: -7px; right: -7px; height: 3px; margin-bottom: -1.5px; background: var(--fire); border-radius: 2px; }
+.gauge small { font-size: .82rem; color: var(--muted); }
+
+/* 축하 문구와 기다림 안내 */
+.toast {
+  position: absolute; left: 50%; top: 20%; transform: translate(-50%, -12px) scale(.9);
+  max-width: calc(100% - 200px); padding: 12px 26px; border-radius: 14px; text-align: center;
+  background: var(--focus); color: #2b1d00; font-size: 1.5rem; font-weight: 900; line-height: 1.3;
+  opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.confetti { position: absolute; left: 50%; top: 34%; width: 10px; height: 16px; pointer-events: none; animation: burst 1.5s ease-out forwards; }
+@keyframes burst { to { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)); opacity: 0; } }
+
+/* ── 오른쪽 패널 ── */
+.side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.card { padding: 14px 16px; background: var(--panel); border-radius: 14px; }
+.card h2, .card summary { font-size: 1.05rem; font-weight: 800; }
+.card summary { cursor: pointer; }
+.card p { color: var(--muted); font-size: .93rem; }
+.switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 0 12px; padding: 4px; background: #0d1130; border-radius: 10px; }
+.switch button { padding: 8px 4px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-weight: 700; cursor: pointer; }
+.switch button[aria-pressed="true"] { background: var(--text); color: #14183c; }
+.switch button:disabled { cursor: not-allowed; }
+.field { display: block; margin-top: 10px; }
+.field > span { display: flex; justify-content: space-between; }
+.field output { font-weight: 800; font-variant-numeric: tabular-nums; }
+input[type="range"] { display: block; width: 100%; height: 26px; margin: 0; accent-color: var(--fire); cursor: pointer; }
+.check { display: flex; align-items: center; gap: 9px; margin-top: 10px; cursor: pointer; }
+.check input { width: 19px; height: 19px; margin: 0; accent-color: var(--fire); }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+fieldset:disabled { opacity: .5; }
+.radios { display: flex; gap: 20px; }
+.radios .check { margin-top: 4px; }
+.card code { padding: 1px 6px; border-radius: 5px; background: #0d1130; color: var(--text); }
+
+/* 기록표 */
+.records { list-style: none; margin: 10px 0 0; padding: 0; }
+.records li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.records li > b { width: 1.2em; color: var(--focus); }
+.records .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.records .high { font-weight: 800; font-variant-numeric: tabular-nums; }
+.records .new { color: var(--focus); }
+.records .none { color: var(--muted); }
+
+/* ── 결과 창 ── */
+dialog {
+  width: min(460px, calc(100vw - 28px)); max-height: calc(100vh - 28px); padding: 24px;
+  border: 1px solid var(--line); border-radius: 20px; background: var(--panel); color: var(--text);
+}
+dialog::backdrop { background: rgba(5, 7, 22, .72); }
+.result-head { display: flex; align-items: center; gap: 18px; }
+.result-head svg { flex: none; width: 104px; height: 104px; }
+.result-head p { color: var(--muted); overflow-wrap: anywhere; }
+.result-head h2 { font-size: 1.6rem; font-weight: 900; line-height: 1.25; }
+.scores { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; margin: 20px 0; }
+.scores div { padding: 10px 12px; border-radius: 12px; background: var(--panel-2); }
+.scores dt { font-size: .88rem; color: var(--muted); }
+.scores dd { margin: 0; font-size: 1.5rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+dl { margin: 0; }
+.result-buttons { display: flex; gap: 8px; margin-top: 18px; }
+.result-buttons .btn { flex: 1; }
+
+[hidden] { display: none !important; }
+
+/* 넓은 화면에서는 한 화면에 꼭 맞춘다 */
+@media (min-width: 900px) and (min-height: 600px) { body { height: 100vh; } }
+@media (max-width: 899px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .stage { height: 62vh; }
+  .side { overflow: visible; }
+  .buttons { margin-left: 0; }
+}
+@media (max-width: 520px) {
+  .gauge { width: 58px; }
+  .toast { font-size: 1.15rem; padding: 10px 14px; max-width: calc(100% - 156px); }
+  .status { font-size: .88rem; }
+  .scores dd { font-size: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .toast { transition: none; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>뇌파 로켓</h1>
+  <label class="name">도전자 <input id="nameInput" maxlength="10" placeholder="이름 입력" autocomplete="off"></label>
+  <div class="number">남은 시간 <b id="timeText">30</b>초</div>
+  <div class="number">현재 고도 <b id="altText">0</b>m</div>
+  <div class="buttons">
+    <button class="btn main" id="startBtn">발사 시작</button>
+    <button class="btn" id="pauseBtn" disabled>일시정지</button>
+    <button class="btn" id="resetBtn">다시하기</button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- ═══ 로켓 무대 ═══ -->
+  <section class="stage" id="stage" aria-label="로켓 무대">
+    <svg viewBox="0 0 1000 620" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <!-- 하늘 색: 고도에 따라 자바스크립트가 세 가지 색을 바꾼다 -->
+        <linearGradient id="skyGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"/><stop offset=".55"/><stop offset="1"/>
+        </linearGradient>
+        <radialGradient id="earthGradient" cx=".5" cy="0" r=".5">
+          <stop offset="0" stop-color="#8fd6f5"/><stop offset=".25" stop-color="#3f8fd0"/><stop offset="1" stop-color="#153a7a"/>
+        </radialGradient>
+        <linearGradient id="bodyGradient" x1="0" x2="1">
+          <stop offset="0" stop-color="#fffaf0"/><stop offset=".6" stop-color="#f3e8d3"/><stop offset="1" stop-color="#c9b9a4"/>
+        </linearGradient>
+      </defs>
+
+      <rect width="1000" height="620" fill="url(#skyGradient)"/>
+      <g id="stars"></g>
+
+      <!-- 달 -->
+      <g id="moon">
+        <circle cx="735" cy="150" r="46" fill="#fbeec4"/>
+        <circle cx="720" cy="138" r="9" fill="#e9d79f"/><circle cx="750" cy="165" r="12" fill="#e9d79f"/><circle cx="748" cy="130" r="5" fill="#e9d79f"/>
+      </g>
+
+      <!-- 우주에서 내려다보이는 지구 -->
+      <g id="earth">
+        <circle cx="500" cy="1500" r="1016" fill="#8fd6f5" opacity=".22"/>
+        <circle cx="500" cy="1500" r="1000" fill="url(#earthGradient)"/>
+        <path d="M180 600q60-52 130-46 40 12 20 34-60 26-20 60l-160 30z M560 520q70-14 120 8 50 26 110 24 30 20-10 40-90 0-130-20-70 0-90-52z" fill="#5fb98a" opacity=".85"/>
+        <path d="M330 540q90-26 170-16M620 600q90 6 150 34" stroke="#fff" stroke-width="9" stroke-linecap="round" fill="none" opacity=".55"/>
+      </g>
+
+      <!-- 고도에 따라 아래로 흘러가는 것들 -->
+      <g id="world">
+        <g id="ground">
+          <path d="M-20 520Q140 430 300 500T620 490T1020 470V700H-20z" fill="#232b66"/>
+          <path d="M-20 555Q200 505 420 545T1020 530V700H-20z" fill="#182050"/>
+          <g fill="#0f1539">
+            <path d="M80 548v-58h36v58zM122 548v-86h30v86zM158 548v-44h42v44zM800 540v-70h34v70zM840 540v-96h28v96zM874 540v-52h44v52z"/>
+          </g>
+          <g fill="#ffd25e">
+            <path d="M90 502h7v8h-7zM103 518h7v8h-7zM130 476h6v8h-6zM140 496h6v8h-6zM130 516h6v8h-6zM170 516h8v8h-8zM810 484h7v8h-7zM822 504h7v8h-7zM848 460h6v8h-6zM856 482h6v8h-6zM848 508h6v8h-6zM886 500h8v8h-8zM902 514h8v8h-8z"/>
+          </g>
+          <!-- 발사대 -->
+          <path d="M405 540V350M430 540V350M405 350L430 385L405 420L430 455L405 490L430 525M405 385H452M405 445H452" stroke="#7d86c4" stroke-width="5" fill="none"/>
+          <circle cx="417" cy="342" r="7" fill="#ff7a45"/>
+          <path d="M392 536h216l22 26H370z" fill="#5a639f"/>
+          <path d="M370 562h260v90H370z" fill="#343c78"/>
+        </g>
+        <g id="skyItems"></g>
+        <g id="smoke"></g>
+      </g>
+
+      <g id="speedLines" stroke="#fff" stroke-width="3" stroke-linecap="round"></g>
+
+      <!-- 로켓: (0,0)이 분사구 위치 -->
+      <g id="rocket">
+        <g id="flame">
+          <path d="M-22 0C-46 48-16 82 0 124C16 82 46 48 22 0z" fill="#ff5a36"/>
+          <path d="M-15 0C-30 36-10 62 0 92C10 62 30 36 15 0z" fill="#ffab3d"/>
+          <path d="M-8 0C-15 22-5 38 0 56C5 38 15 22 8 0z" fill="#fff3b8"/>
+        </g>
+        <path d="M-30-62C-62-48-68-18-62 8L-26-12zM30-62C62-48 68-18 62 8L26-12z" fill="#ff7a45"/>
+        <path d="M-18-10h36l6 14h-48z" fill="#4b5390"/>
+        <path d="M0-176C34-144 42-92 30-8H-30C-42-92-34-144 0-176z" fill="url(#bodyGradient)"/>
+        <path d="M0-176C16-161 26-142 32-120H-32C-26-142-16-161 0-176z" fill="#ff7a45"/>
+        <path d="M-34.500-46H34.500L32.800-30H-32.800z" fill="#ff7a45"/>
+        <circle cy="-84" r="22" fill="#4b5390"/><circle cy="-84" r="16" fill="#142056"/>
+        <path d="M-12-84h5l3-8 5 15 4-11 2 4h5" stroke="#7fe0c3" stroke-width="2.600" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </svg>
+
+    <div class="gauge left">
+      <span>집중도</span><b id="attText">0</b>
+      <div class="tube"><div class="clip"><div class="fill" id="attFill"></div></div><div class="goal" id="goalLine"></div></div>
+      <small id="goalText">목표 55</small>
+    </div>
+    <div class="gauge right">
+      <span>이완도</span><b id="medText">0</b>
+      <div class="tube"><div class="clip"><div class="fill" id="medFill"></div></div></div>
+      <small>편안함</small>
+    </div>
+
+    <div class="status" id="status"><i></i><span id="statusText"></span></div>
+    <div class="toast" id="toast" role="status"></div>
+  </section>
+
+  <!-- ═══ 오른쪽 패널 ═══ -->
+  <aside class="side">
+    <section class="card">
+      <h2>입력 모드</h2>
+      <div class="switch">
+        <button id="testModeBtn" aria-pressed="true">테스트</button>
+        <button id="realModeBtn" aria-pressed="false">실제 뇌파</button>
+      </div>
+      <div id="testPanel">
+        <label class="field"><span>집중도 <output id="attOut">50</output></span>
+          <input type="range" id="attSlider" min="0" max="100" value="50"></label>
+        <label class="field"><span>이완도 <output id="medOut">50</output></span>
+          <input type="range" id="medSlider" min="0" max="100" value="50"></label>
+        <label class="check"><input type="checkbox" id="autoCheck"> 자동 시뮬레이션</label>
+        <p style="margin-top:8px">키보드 ↑ ↓ 로도 집중도를 바꿀 수 있어요.</p>
+      </div>
+      <div id="realPanel" hidden>
+        <button class="btn" id="portBtn" style="width:100%;margin-bottom:10px" hidden>헤드밴드 고르기</button>
+        <p id="realHelp"></p>
+      </div>
+    </section>
+
+    <details class="card">
+      <summary>설정</summary>
+      <fieldset id="settings">
+        <label class="field"><span>목표 집중도 <output id="targetOut"></output></span>
+          <input type="range" id="targetInput" min="20" max="90" step="5"></label>
+        <label class="field"><span>상승 감도 <output id="powerOut"></output></span>
+          <input type="range" id="powerInput" min="0.05" max="0.5" step="0.05"></label>
+        <div class="field"><span>경기 시간</span>
+          <div class="radios">
+            <label class="check"><input type="radio" name="seconds" value="30"> 30초</label>
+            <label class="check"><input type="radio" name="seconds" value="60"> 60초</label>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="averageCheck"> 이동 평균 (최근 3개)</label>
+        <button class="btn" id="clearBtn" style="margin-top:14px;width:100%">오늘 기록 지우기</button>
+      </fieldset>
+    </details>
+
+    <section class="card">
+      <h2>오늘 TOP 3</h2>
+      <p id="recordTitle"></p>
+      <ol class="records" id="recordList"></ol>
+    </section>
+  </aside>
+</main>
+
+<!-- ═══ 결과 창 ═══ -->
+<dialog id="resultDialog" aria-labelledby="gradeText">
+  <div class="result-head">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <path d="M30 60L18 96l16-5 8 9 12-34zM70 60l12 36-16-5-8 9-12-34z" fill="#ff7a45"/>
+      <circle id="badgeCircle" cx="50" cy="42" r="38"/><circle cx="50" cy="42" r="31" fill="#142056"/>
+      <g id="badgeStars"></g>
+    </svg>
+    <div><p id="resultName"></p><h2 id="gradeText"></h2><p id="gradeMessage"></p></div>
+  </div>
+  <dl class="scores">
+    <div><dt>최고 고도</dt><dd id="resultAlt"></dd></div>
+    <div><dt>평균 집중도</dt><dd id="resultAvg"></dd></div>
+    <div><dt>최고 집중도</dt><dd id="resultMax"></dd></div>
+  </dl>
+  <h2 style="font-size:1.05rem">오늘 TOP 3</h2>
+  <ol class="records" id="resultRecords"></ol>
+  <p id="nextText" style="margin-top:12px;text-align:center"></p>
+  <div class="result-buttons">
+    <button class="btn main" id="againBtn">다시 도전</button>
+    <button class="btn" id="closeBtn">닫기</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);              // 요소를 짧게 찾는 도우미
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+/* ═══ 1. 게임 규칙 숫자 ═══ */
+const TICK = 100;               // 0.1초(100밀리초)마다 한 번 계산
+const FALL = 0.6;               // 목표보다 낮을 때 0.1초마다 내려가는 거리(m)
+const BAD_SIGNAL = 50;          // poor_signal이 이 값 이상이면 "이마 밀착 필요"
+const DIRECT = location.protocol !== "http:";   // 파일을 바로 연 경우: 브라우저가 헤드밴드와 직접 통신한다
+const WS_URL = "ws://" + location.host + "/ws";  // 뇌파로켓.exe로 연 경우: exe가 값을 보내 준다
+const RETRY_MS = 2000;          // 연결이 끊기면 2초 뒤 다시 접속
+const HOLD_TICKS = 15;          // 목표 집중도를 1.5초 유지하면 저절로 발사
+const NEXT_SECONDS = 10;        // 결과 창이 저절로 닫히는 시간(초)
+const SEARCH_MS = 12000;        // 자동 연결 때 값이 없으면 다음 포트로 넘어가는 시간
+const STALE_MS = 3000;          // 3초 동안 새 값이 없으면 "연결 대기"
+
+const MILESTONES = [
+  { height: 300,  text: "300m! 구름을 뚫었어요" },
+  { height: 600,  text: "600m! 성층권에 들어왔어요" },
+  { height: 1000, text: "1,000m! 우주에 도착했어요" }
+];
+const GRADES = [                // 높은 등급부터 확인한다
+  { min: 1000, stars: 3, color: "#ffd25e", name: "우주 비행사",   message: "집중력으로 우주까지 날아갔어요!" },
+  { min: 600,  stars: 2, color: "#cfd8ee", name: "성층권 탐험가", message: "우주가 바로 눈앞이에요!" },
+  { min: 300,  stars: 1, color: "#e29a6a", name: "구름 돌파자",   message: "구름 위까지 올라갔어요!" },
+  { min: 0,    stars: 0, color: "#8f98cf", name: "발사 훈련생",   message: "한 점을 바라보며 다시 도전해 봐요!" }
+];
+
+/* ═══ 2. 저장하기(localStorage) ═══ */
+const memory = {};              // 저장이 막힌 브라우저를 위한 임시 보관함
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+  catch { return memory[key] ?? fallback; }
+}
+function save(key, value) {
+  memory[key] = value;
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 저장이 막혀도 게임은 계속 */ }
+}
+
+const settings = { target: 55, power: 0.15, seconds: 30, average: true, ...load("brainRocket.settings", {}) };
+
+/* ═══ 3. 게임 상태 ═══ */
+let mode = "test";              // "test" 또는 "real"
+let state = "ready";            // ready → running ⇄ paused → finished
+let altitude = 0, best = 0;
+let ticksLeft = 0;              // 남은 시간(0.1초 단위)
+let focusSum = 0, focusCount = 0, focusMax = 0;
+let passed = new Set();         // 이미 돌파한 높이
+
+/* ═══ 4. 뇌파 값 받기 ═══ */
+let recent = [];                // 최근 3개 값 (이동 평균용)
+let attention = 0, meditation = 0;
+
+function addSample(att, med) {
+  recent.push([att, med]);
+  if (recent.length > 3) recent.shift();
+  const used = settings.average ? recent : recent.slice(-1);
+  attention  = used.reduce((sum, v) => sum + v[0], 0) / used.length;
+  meditation = used.reduce((sum, v) => sum + v[1], 0) / used.length;
+}
+function clearSamples() { recent = []; attention = meditation = 0; }
+
+// 테스트 모드: 슬라이더 값을 읽는다
+let simTime = 0;
+function readTestInput() {
+  if ($("autoCheck").checked) {
+    simTime += TICK / 1000;
+    setSlider("att", 64 + 20 * Math.sin(simTime / 2.6) + 9 * Math.sin(simTime * 1.7));
+    setSlider("med", 55 + 18 * Math.sin(simTime / 3.7 + 2) + 6 * Math.sin(simTime * 1.1));
+  }
+  addSample(Number($("attSlider").value), Number($("medSlider").value));
+}
+function setSlider(name, value) {
+  $(name + "Slider").value = Math.round(clamp(value, 0, 100));
+  $(name + "Out").value = $(name + "Slider").value;
+}
+
+// 실제 뇌파 모드: 뇌파로켓.exe가 보내는 JSON을 웹소켓으로 받는다
+let bridgeStatus = "";         // 뇌파로켓.exe가 알려 주는 연결 상황
+let socket = null, retryTimer = 0, lastDataTime = -Infinity, poorSignal = 200, rawAttention = 0;
+
+function receive(att, med, poor) {
+  lastDataTime = performance.now();
+  poorSignal = poor;
+  rawAttention = att;
+  // 집중도 0은 "아직 계산하지 못함"이라는 뜻이라 평균에 넣지 않는다
+  if (poor < BAD_SIGNAL && att > 0) addSample(clamp(att, 0, 100), clamp(med, 0, 100));
+  else clearSamples();
+}
+
+function connect() {
+  if (DIRECT) { openPort(); return; }
+  clearTimeout(retryTimer);
+  const ws = new WebSocket(WS_URL);
+  socket = ws;
+  ws.onmessage = event => {
+    if (ws !== socket) return;
+    let data;
+    try { data = JSON.parse(event.data); } catch { return; }      // 이상한 글자는 무시
+    if (typeof data?.status === "string") { bridgeStatus = data.status; return; }
+    const { attention: att, meditation: med, poor_signal: poor } = data ?? {};
+    if (![att, med, poor].every(Number.isFinite)) return;         // 숫자가 아니면 무시
+    receive(att, med, poor);
+  };
+  ws.onclose = () => {
+    if (ws !== socket) return;                                    // 우리가 일부러 끊은 경우
+    lastDataTime = -Infinity;
+    clearSamples();
+    retryTimer = setTimeout(connect, RETRY_MS);
+  };
+}
+function disconnect() {
+  if (DIRECT) { closePort(); return; }
+  clearTimeout(retryTimer);
+  const old = socket;
+  socket = null;
+  lastDataTime = -Infinity;
+  if (old) old.close();
+}
+
+// 파일을 바로 연 경우: 크롬과 엣지의 Web Serial 기능으로 블루투스 COM 포트를 읽는다
+let known = [];                 // 전에 허락받은 포트들. 클릭 없이 차례로 열어 본다
+let port = null, reader = null, portRun = 0, portState = "none";   // none → opening → open / failed
+
+async function choosePort() {
+  let picked;
+  try { picked = await navigator.serial.requestPort(); } catch { return; }   // 고르지 않고 창을 닫은 경우
+  await closePort();
+  known = [];                                   // 직접 고른 포트만 쓴다
+  port = picked;
+  if (mode === "real") openPort();
+}
+async function autoConnect() {
+  if (!DIRECT || !navigator.serial || load("brainRocket.mode", "real") !== "real") return;
+  try { known = await navigator.serial.getPorts(); } catch { return; }
+  if (!known.length || port || state !== "ready") return;
+  port = known[0];
+  setMode("real");
+}
+async function openPort() {
+  if (!port) return;
+  const run = ++portRun;
+  while (run === portRun) {                     // 끊기면 2초 뒤 다시 연다
+    const mine = port;
+    let gotData = false, searchTimer = 0;
+    portState = "opening";
+    try {
+      await mine.open({ baudRate: 57600 });
+      if (run === portRun) {
+        portState = "open";
+        reader = mine.readable.getReader();
+        const parse = makeParser(() => { gotData = true; });
+        if (known.length > 1) searchTimer = setTimeout(() => { if (!gotData) reader?.cancel().catch(() => {}); }, SEARCH_MS);
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done || run !== portRun) break;
+          parse(value);
+        }
+      }
+    } catch { /* 아래에서 정리하고 다시 연다 */ }
+    clearTimeout(searchTimer);
+    try { reader?.releaseLock(); } catch { /* 이미 풀림 */ }
+    reader = null;
+    try { await mine.close(); } catch { /* 열리지 않았던 포트 */ }
+    if (run !== portRun) return;
+    portState = "failed";
+    if (!gotData && known.length > 1) port = known[(known.indexOf(mine) + 1) % known.length];
+    lastDataTime = -Infinity;
+    clearSamples();
+    await new Promise(next => setTimeout(next, RETRY_MS));
+  }
+}
+async function closePort() {
+  portRun++;
+  portState = "none";
+  lastDataTime = -Infinity;
+  try { await reader?.cancel(); } catch { /* 이미 끊김 */ }
+}
+
+// ThinkGear 패킷 [AA][AA][길이][알맹이][체크섬]을 해석한다
+function makeParser(onData) {
+  let bytes = [];
+  const latest = { att: 0, med: 0, poor: 200 };
+  return chunk => {
+    bytes.push(...chunk);
+    while (bytes.length >= 4) {
+      if (bytes[0] !== 0xAA || bytes[1] !== 0xAA || bytes[2] > 169) { bytes.shift(); continue; }
+      const length = bytes[2];
+      if (bytes.length < length + 4) return;
+      const body = bytes.slice(3, 3 + length);
+      const sum = body.reduce((a, b) => a + b, 0);
+      if ((~sum & 255) !== bytes[3 + length]) { bytes.shift(); continue; }
+      bytes = bytes.slice(length + 4);
+      if (readPacket(body, latest)) { onData(); receive(latest.att, latest.med, latest.poor); }
+    }
+  };
+}
+function readPacket(b, latest) {
+  let found = false;
+  for (let i = 0; i < b.length;) {
+    let extended = false;
+    while (b[i] === 0x55) { extended = true; i++; }
+    if (i + 1 >= b.length) break;
+    const code = b[i], value = b[i + 1];
+    i += 2;
+    if (code >= 0x80) { i += value; continue; }  // 여러 바이트짜리 값(원시 뇌파 등)은 건너뛴다
+    const key = { 2: "poor", 4: "att", 5: "med" }[code];
+    if (extended || !key) continue;
+    latest[key] = Math.min(value, key === "poor" ? 200 : 100);
+    found = true;
+  }
+  return found;
+}
+function directHelp() {
+  if (!navigator.serial) return "이 브라우저는 헤드밴드에 연결할 수 없어요. 크롬이나 엣지로 이 파일을 열어 주세요.";
+  if (!port) return "헤드밴드를 켜고 윈도우 블루투스에 연결한 뒤, 위 버튼을 눌러 헤드밴드(COM 포트)를 골라 주세요.";
+  if (portState === "failed") return "포트를 열지 못했어요. 헤드밴드 전원을 확인해 주세요. 계속 다시 시도해요. 안 되면 다른 포트를 골라 보세요.";
+  if (portState === "opening") return "헤드밴드에 연결하고 있어요. 10초 넘게 걸릴 수 있어요.";
+  return "값을 기다리고 있어요. 10초가 지나도 그대로면 다른 COM 포트를 골라 보세요.";
+}
+
+// 지금 신호 상태: state는 상태등 색, ready는 게임을 진행해도 되는지
+function getSignal() {
+  if (mode === "test") return { state: "good", ready: true, text: "신호 양호 (테스트)" };
+  if (DIRECT && performance.now() - lastDataTime > STALE_MS)
+    return { state: "wait", ready: false, text: "연결 대기", help: directHelp() };
+  if (!DIRECT && (!socket || socket.readyState !== WebSocket.OPEN))
+    return { state: "wait", ready: false, text: "연결 대기", help: "바탕화면 폴더의 뇌파로켓.exe를 다시 더블클릭해 주세요." };
+  if (performance.now() - lastDataTime > STALE_MS)
+    return { state: "wait", ready: false, text: "연결 대기", help: bridgeStatus || "헤드밴드를 찾고 있어요. 전원과 블루투스 연결을 확인해 주세요." };
+  if (poorSignal >= BAD_SIGNAL)
+    return { state: "bad", ready: false, text: "이마 밀착 필요", help: "센서를 이마에 꼭 붙이고, 귀 집게도 확인해 주세요. 머리카락이 끼면 안 돼요." };
+  if (rawAttention <= 0)
+    return { state: "good", ready: false, text: "신호 양호 · 집중도 계산 중", help: "신호는 좋아요. 몇 초만 가만히 기다려 주세요." };
+  return { state: "good", ready: true, text: "신호 양호", help: "준비 끝! 발사할 수 있어요." };
+}
+
+/* ═══ 5. 게임 진행 ═══ */
+// 자동 발사: 집중도가 목표 아래로 한 번 내려오면 준비(armed)되고, 목표를 1.5초 넘기면 발사한다.
+// 이 준비 단계가 없으면 한 판이 끝나자마자 원하지 않아도 또 발사된다.
+let armed = false, holdTicks = 0, lastTyping = -Infinity;
+function autoLaunch() {
+  if (!getSignal().ready || performance.now() - lastTyping < 3000) { holdTicks = 0; return; }   // 이름을 쓰는 중에는 기다린다
+  if (attention < settings.target) { armed = true; holdTicks = 0; return; }
+  if (armed && ++holdTicks >= HOLD_TICKS) startGame();
+}
+function launchHint() {
+  if (!armed) return " · 잠깐 힘을 빼면 발사 준비가 돼요";
+  return holdTicks ? " · 좋아요, 곧 발사해요!" : ` · 집중도 ${settings.target} 이상이면 저절로 발사`;
+}
+
+function resetGame() {
+  state = "ready";
+  armed = false;
+  holdTicks = 0;
+  altitude = best = focusSum = focusCount = focusMax = 0;
+  ticksLeft = settings.seconds * 10;
+  passed.clear();
+  hideToast();
+  updateButtons();
+}
+
+function startGame() {
+  openAudio();                                  // 소리는 버튼을 누른 뒤에만 낼 수 있다
+  if (!getSignal().ready) {
+    showToast("헤드밴드 신호를 먼저 확인해 주세요");
+    return;
+  }
+  resetGame();
+  state = "running";
+  document.activeElement?.blur();               // 방향키가 다른 칸에 들어가지 않게
+  playLaunch();
+  updateButtons();
+}
+
+let hiddenPause = false;                        // 다른 탭으로 가서 멈춘 것인가?
+function togglePause() {
+  hiddenPause = false;
+  if (state === "running") state = "paused";
+  else if (state === "paused") state = "running";
+  hideToast();
+  if (state === "paused") showToast("일시정지", true);
+  updateButtons();
+}
+
+let waiting = false;                            // 신호가 끊겨 기다리는 중인가?
+function gameTick() {
+  if (mode === "test") readTestInput();
+  if (state === "ready") autoLaunch();
+  if (state !== "running") return;
+
+  // 신호가 나쁘면 시간과 고도를 함께 멈춰서 억울하지 않게 한다
+  const ready = getSignal().ready;
+  if (!ready) {
+    if (!waiting) showToast("신호를 기다리는 중. 시간도 멈췄어요", true);
+    waiting = true;
+    return;
+  }
+  if (waiting) { waiting = false; hideToast(); }
+
+  // 핵심 규칙: 목표 이상이면 상승, 낮으면 천천히 하강
+  if (attention >= settings.target) altitude += (attention - settings.target + 10) * settings.power;
+  else altitude = Math.max(0, altitude - FALL);
+
+  best = Math.max(best, altitude);
+  focusSum += attention;
+  focusCount++;
+  focusMax = Math.max(focusMax, attention);
+
+  MILESTONES.forEach((m, level) => {
+    if (altitude >= m.height && !passed.has(m.height)) {
+      passed.add(m.height);
+      showToast(m.text);
+      throwConfetti();
+      playMilestone(level);
+    }
+  });
+
+  ticksLeft--;
+  if (ticksLeft <= 0) finishGame();
+}
+
+function finishGame() {
+  state = "finished";
+  hideToast();
+  updateButtons();
+  playFinish();
+
+  const result = {
+    name: $("nameInput").value.trim() || "도전자",
+    high: Math.floor(best),
+    avg: Math.round(focusSum / focusCount)
+  };
+  const grade = GRADES.find(g => result.high >= g.min);
+  const isTop = addRecord(result);
+
+  $("resultName").textContent = result.name + " 님의 등급";
+  $("gradeText").textContent = grade.name;
+  $("gradeMessage").textContent = grade.message;
+  $("resultAlt").textContent = result.high.toLocaleString() + "m";
+  $("resultAvg").textContent = result.avg;
+  $("resultMax").textContent = Math.round(focusMax);
+  $("badgeCircle").setAttribute("fill", grade.color);
+  $("badgeStars").innerHTML = drawBadge(grade);
+  showRecords(isTop ? result : null);
+  $("resultDialog").showModal();
+  countDown(NEXT_SECONDS);
+}
+
+// 결과 창은 클릭하지 않아도 저절로 닫히고 다음 판을 준비한다
+let nextTimer = 0;
+function countDown(left) {
+  clearTimeout(nextTimer);
+  if (left <= 0) { $("resultDialog").close(); return; }
+  $("nextText").textContent = `${left}초 뒤에 저절로 다음 도전을 준비해요`;
+  nextTimer = setTimeout(countDown, 1000, left - 1);
+}
+
+function drawBadge(grade) {
+  const star = "M0-9L2.600-3 9-2.600 4.200 1.700 5.700 8 0 4.600-5.700 8-4.200 1.700-9-2.600-2.600-3z";
+  const places = { 0: [], 1: [[50, 42, 2]], 2: [[37, 42, 1.3], [63, 42, 1.3]], 3: [[50, 30, 1.2], [36, 52, 1.2], [64, 52, 1.2]] };
+  if (!grade.stars) return `<path d="M50 24c9 9 10 20 6 32h-12c-4-12-3-23 6-32z" fill="${grade.color}"/><path d="M46 58h8l-4 9z" fill="#ff7a45"/>`;
+  return places[grade.stars].map(([x, y, s]) =>
+    `<path d="${star}" transform="translate(${x} ${y}) scale(${s})" fill="${grade.color}"/>`).join("");
+}
+
+/* ═══ 6. 오늘 TOP 3 기록 ═══ */
+// 테스트/실제, 30초/60초는 조건이 다르므로 기록표를 따로 만든다
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+function loadRecords() {
+  const saved = load("brainRocket.records", null);
+  return saved?.date === today() ? saved : { date: today(), lists: {} };   // 날짜가 바뀌면 새로 시작
+}
+const recordKey = () => `${mode}-${settings.seconds}`;
+
+function addRecord(result) {
+  const records = loadRecords();
+  const list = [...(records.lists[recordKey()] ?? []), result]
+    .sort((a, b) => b.high - a.high || b.avg - a.avg).slice(0, 3);
+  records.lists[recordKey()] = list;
+  save("brainRocket.records", records);
+  return list.includes(result);
+}
+function showRecords(newOne = null) {
+  const list = loadRecords().lists[recordKey()] ?? [];
+  $("recordTitle").textContent = `${mode === "real" ? "실제 뇌파" : "테스트"} · ${settings.seconds}초 경기`;
+  for (const box of [$("recordList"), $("resultRecords")]) {
+    box.replaceChildren();
+    if (!list.length) {
+      const empty = document.createElement("li");
+      empty.className = "none";
+      empty.textContent = "아직 기록이 없어요. 첫 주인공이 되어 보세요!";
+      box.append(empty);
+    }
+    let marked = false;
+    list.forEach((r, i) => {
+      const row = document.createElement("li");
+      if (newOne && !marked && r.name === newOne.name && r.high === newOne.high && r.avg === newOne.avg) {
+        row.className = "new";
+        marked = true;
+      }
+      // textContent를 쓰면 이름에 특수문자가 있어도 안전하다
+      for (const [tag, cls, text] of [["b", "", i + 1], ["span", "who", r.name], ["span", "high", r.high.toLocaleString() + "m"]]) {
+        const cell = document.createElement(tag);
+        cell.className = cls;
+        cell.textContent = text;
+        row.append(cell);
+      }
+      box.append(row);
+    });
+  }
+}
+
+/* ═══ 7. 효과음(Web Audio API) ═══ */
+let audio = null;
+function openAudio() {
+  // 화면을 한 번도 누르지 않았으면 브라우저가 소리를 막는다. 나중에 한꺼번에 울리지 않게 아예 만들지 않는다
+  if (navigator.userActivation?.hasBeenActive === false) return;
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+  } catch { audio = null; }                     // 소리를 못 내도 게임은 계속
+}
+function beep(freq, delay, length, type = "triangle", volume = 0.2) {
+  if (!audio) return;
+  const t = audio.currentTime + delay;
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(volume, t + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(t);
+  osc.stop(t + length + 0.05);
+}
+function playMilestone(level) {                 // 높은 단계일수록 음이 높고 길다
+  const scale = [523, 659, 784, 1047, 1319, 1568];
+  scale.slice(0, 4 + level).forEach((f, i) => beep(f * (1 + level * 0.12), i * 0.1, 0.35));
+}
+function playFinish() { [784, 659, 784, 1047].forEach((f, i) => beep(f, i * 0.16, 0.45, "square", 0.08)); }
+function playLaunch() {                         // 치직거리는 소리로 만든 '슈우욱'
+  if (!audio) return;
+  const length = 1.4, rate = audio.sampleRate;
+  const buffer = audio.createBuffer(1, rate * length, rate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+  const noise = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain();
+  noise.buffer = buffer;
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(200, audio.currentTime);
+  filter.frequency.linearRampToValueAtTime(1600, audio.currentTime + length);
+  gain.gain.value = 0.35;
+  noise.connect(filter).connect(gain).connect(audio.destination);
+  noise.start();
+}
+
+/* ═══ 8. 축하 문구와 색종이 ═══ */
+let toastTimer = 0;
+function showToast(text, stay = false) {
+  clearTimeout(toastTimer);
+  $("toast").textContent = text;
+  $("toast").classList.add("show");
+  if (!stay) toastTimer = setTimeout(hideToast, 2200);
+}
+function hideToast() { clearTimeout(toastTimer); $("toast").classList.remove("show"); }
+function throwConfetti() {
+  const colors = ["#ffd25e", "#ff7a45", "#7fe0c3", "#f6f2e6"];
+  for (let i = 0; i < 28; i++) {
+    const piece = document.createElement("div");
+    piece.className = "confetti";
+    piece.style.background = colors[i % 4];
+    piece.style.setProperty("--dx", (Math.random() - 0.5) * 620 + "px");
+    piece.style.setProperty("--dy", Math.random() * 380 - 130 + "px");
+    piece.style.setProperty("--spin", Math.random() * 900 - 450 + "deg");
+    piece.addEventListener("animationend", () => piece.remove());
+    $("stage").append(piece);
+    setTimeout(() => piece.remove(), 2000);
+  }
+}
+
+/* ═══ 9. 무대 그리기 ═══ */
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SCALE = 2;                                // 1m = 그림 속 2칸
+const GROUND_Y = 536;                           // 땅에 서 있을 때 로켓 바닥 위치
+const heightToY = h => GROUND_Y - h * SCALE;
+const calmMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function add(parent, tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const key in attrs) el.setAttribute(key, attrs[key]);
+  parent.append(el);
+  return el;
+}
+
+// 하늘 색표: [고도, 위쪽, 가운데, 아래쪽]
+const SKY = [
+  [0,    "#0b1035", "#1d2660", "#4a4a92"],      // 밤하늘
+  [300,  "#1f2a68", "#4a5aa3", "#8c97cf"],      // 구름
+  [600,  "#0a1440", "#24508f", "#f0a06a"],      // 성층권 (노을빛 지평선)
+  [1000, "#03040f", "#090b24", "#1a1446"]       // 우주
+];
+const toRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+function mix(a, b, t) {
+  const x = toRgb(a), y = toRgb(b);
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t))})`;
+}
+const skyStops = document.querySelectorAll("#skyGradient stop");
+function paintSky(h) {
+  let i = 0;
+  while (i < SKY.length - 2 && h > SKY[i + 1][0]) i++;
+  const t = clamp((h - SKY[i][0]) / (SKY[i + 1][0] - SKY[i][0]), 0, 1);
+  skyStops.forEach((stop, n) => stop.setAttribute("stop-color", mix(SKY[i][n + 1], SKY[i + 1][n + 1], t)));
+}
+
+// 별: 위아래로 똑같은 묶음 두 개를 이어 붙여 끝없이 흐르게 한다
+for (let i = 0; i < 90; i++) {
+  const x = Math.random() * 1000, y = Math.random() * 620, r = 0.7 + Math.random() * 1.7;
+  for (const shift of [0, -620]) add($("stars"), "circle", { cx: x, cy: y + shift, r, fill: i % 7 ? "#fff" : "#ffd25e" });
+}
+
+// 구름, 풍선, 인공위성, 행성을 정해진 고도에 놓는다
+function placeItem(x, height, scale, markup, opacity = 1) {
+  add($("skyItems"), "g", { transform: `translate(${x} ${heightToY(height)}) scale(${scale})`, opacity }).innerHTML = markup;
+}
+const CLOUD = `<path d="M-95 24a26 26 0 0 1 6-51a42 42 0 0 1 74-22a34 34 0 0 1 58 16a30 30 0 0 1 50 57z" fill="#eef0ff"/><path d="M-95 24a26 26 0 0 1-18-34q30 20 90 14t116 2a30 30 0 0 1 0 18z" fill="#c3caee"/>`;
+[[250, 190, .7, .5], [770, 225, .9, .6], [180, 270, 1.2, .85], [860, 290, 1.4, .9], [400, 318, 1.1, .8], [650, 330, 1.3, .85],
+ [90, 345, 1.5, .95], [790, 375, 1.1, .85], [270, 400, 1.2, .8], [930, 430, 1.3, .7], [140, 460, .9, .55], [700, 485, .7, .4]]
+  .forEach(([x, h, s, o]) => placeItem(x, h, s, CLOUD, o));
+// 관측 풍선
+placeItem(300, 690, 1, `<path d="M0-60c34 0 44 34 26 60L6 26h-12L-26 0c-18-26-8-60 26-60z" fill="#f6f2e6"/><path d="M0-60c14 0 20 40 4 86h-8c-16-46-10-86 4-86z" fill="#ff7a45"/><path d="M-5 26l-3 26M5 26l3 26" stroke="#f6f2e6" stroke-width="2"/><path d="M-11 52h22v16h-22z" fill="#ffd25e"/>`);
+// 인공위성
+const SATELLITE = `<path d="M-74-14h48v28h-48zM26-14h48v28H26z" fill="#4d7fd6"/><path d="M-58-14v28M-42-14v28M42-14v28M58-14v28M-26 0h52" stroke="#bcd0ff" stroke-width="2.500"/><path d="M-16-20h32v40h-32z" fill="#f3e8d3"/><path d="M0 20v12M-12 40a13 13 0 0 1 24 0z" stroke="#f3e8d3" stroke-width="3" fill="#f3e8d3"/>`;
+const RING_PLANET = `<circle r="50" fill="#e8b56b"/><path d="M-48-14q48 16 96 0M-49 12q48 16 98 0" stroke="#c98d49" stroke-width="8" fill="none"/><path d="M-46-18C-120 10-96 34 0 18S120-34 46-26" stroke="#f6e2b8" stroke-width="9" fill="none" stroke-linecap="round"/>`;
+const RED_PLANET = `<circle r="44" fill="#d9674a"/><circle cx="-14" cy="-12" r="9" fill="#b84e36"/><circle cx="16" cy="12" r="13" fill="#b84e36"/><circle cx="14" cy="-22" r="5" fill="#b84e36"/>`;
+const ICE_PLANET = `<circle r="56" fill="#7fc7e0"/><path d="M-52-20q50 22 104-4M-56 6q56 24 112-2M-46 32q46 16 92-2" stroke="#b9e6f2" stroke-width="7" fill="none"/>`;
+placeItem(700, 1090, .9, SATELLITE);
+for (let i = 0; i < 6; i++) {                   // 아주 높이 올라가도 볼거리가 계속 나온다
+  placeItem(290, 1240 + i * 900, 1, RED_PLANET);
+  placeItem(730, 1500 + i * 900, 1.1, RING_PLANET);
+  placeItem(270, 1800 + i * 900, 1, ICE_PLANET);
+}
+
+// 고도 눈금
+for (let h = 100; h <= 6000; h += 100) {
+  const big = { 300: "구름 300m", 600: "성층권 600m", 1000: "우주 1,000m" }[h];
+  const y = heightToY(h);
+  if (big) add($("skyItems"), "path", { d: `M0 ${y}H1000`, stroke: "#ffd25e", "stroke-width": 2.5, "stroke-dasharray": "14 12" });
+  else add($("skyItems"), "path", { d: `M578 ${y}h22`, stroke: "#fff", "stroke-width": 2, opacity: .7 });
+  add($("skyItems"), "text", {
+    x: big ? 580 : 608, y: big ? y - 10 : y + 6, fill: big ? "#ffe08a" : "#fff", "font-size": big ? 24 : 17, "font-weight": big ? 900 : 600,
+    stroke: "#0a0d26", "stroke-width": big ? 5 : 3, "paint-order": "stroke", "stroke-linejoin": "round"
+  }).textContent = big ?? h.toLocaleString() + "m";
+}
+
+// 연기 24개, 속도선 14개를 미리 만들어 두고 계속 다시 쓴다
+const smoke = Array.from({ length: 24 }, () => ({ el: add($("smoke"), "circle", { r: 0, fill: "#e6e4f2" }), life: 0, x: 0, y: 0, vx: 0 }));
+const lines = Array.from({ length: 14 }, (_, i) => ({ el: add($("speedLines"), "path", { d: "M0 0v46" }), x: (i * 71 + 30) % 1000, y: Math.random() * 620 }));
+let smokeWait = 0, flameSize = 0, shownAlt = 0, clock = 0;
+
+function draw(dt) {
+  clock += dt;
+  const before = shownAlt;
+  shownAlt += (altitude - shownAlt) * Math.min(1, dt * 9);     // 뚝뚝 끊기지 않게 부드럽게 따라간다
+  const speed = dt > 0 ? (shownAlt - before) / dt : 0;         // 1초에 몇 m 움직였나
+
+  // 카메라: 로켓이 어느 정도 올라가면 로켓 대신 세상이 아래로 흐른다
+  const camera = Math.max(0, shownAlt * SCALE - 180);
+  const rocketWorldY = heightToY(shownAlt);
+  paintSky(shownAlt);
+  $("world").setAttribute("transform", `translate(0 ${camera.toFixed(1)})`);
+  $("ground").style.display = camera > 700 ? "none" : "";
+  $("stars").setAttribute("transform", `translate(0 ${((camera * 0.12) % 620).toFixed(1)})`);
+  $("stars").setAttribute("opacity", shownAlt < 300 ? 0.8 - shownAlt / 600 : clamp(shownAlt / 1000, 0.3, 1));
+  $("moon").setAttribute("transform", `translate(0 ${(camera * 0.25).toFixed(1)})`);
+  const earthIn = clamp((shownAlt - 620) / 380, 0, 1);         // 620m부터 지구가 떠오른다
+  $("earth").setAttribute("opacity", earthIn);
+  $("earth").setAttribute("transform", `translate(0 ${(130 * (1 - earthIn) + clamp((shownAlt - 1000) * 0.06, 0, 140)).toFixed(1)})`);
+
+  // 불꽃: 집중도가 높을수록 크다. 목표보다 낮으면 절반으로 줄인다
+  const flying = state === "running" && !waiting;
+  const goal = !flying ? 0 : (0.25 + attention / 100 * 0.95) * (attention >= settings.target ? 1 : 0.5);
+  flameSize += (goal - flameSize) * Math.min(1, dt * 8);
+  const flicker = calmMotion ? 1 : 1 + 0.1 * Math.sin(clock * 47) + 0.06 * Math.sin(clock * 83);
+  $("flame").setAttribute("transform", `scale(${(0.55 + flameSize * 0.5).toFixed(3)} ${(flameSize * flicker).toFixed(3)})`);
+  $("flame").style.display = flameSize < 0.02 ? "none" : "";
+
+  const shake = calmMotion ? 0 : flameSize * 1.6 * Math.sin(clock * 61);
+  const tilt = calmMotion || !flying ? 0 : 2 * Math.sin(clock * 1.7);
+  $("rocket").setAttribute("transform", `translate(${(500 + shake).toFixed(1)} ${(rocketWorldY + camera).toFixed(1)}) rotate(${tilt.toFixed(2)})`);
+
+  // 연기 (우주에는 공기가 없으니 900m 위에서는 만들지 않는다)
+  smokeWait -= dt;
+  if (flying && flameSize > 0.4 && shownAlt < 900 && smokeWait <= 0) {
+    const puff = smoke.find(p => p.life <= 0);
+    if (puff) Object.assign(puff, { life: 1, x: 500, y: Math.min(rocketWorldY + 100 * flameSize, 548), vx: (Math.random() - 0.5) * (shownAlt < 40 ? 260 : 60) });
+    smokeWait = 0.06;
+  }
+  for (const p of smoke) {
+    if (p.life <= 0) continue;
+    p.life -= dt / 1.3;
+    p.x += p.vx * dt;
+    p.el.setAttribute("cx", p.x);
+    p.el.setAttribute("cy", p.y);
+    p.el.setAttribute("r", 10 + (1 - p.life) * 34);
+    p.el.setAttribute("opacity", Math.max(0, p.life * 0.4));
+  }
+
+  // 빠르게 올라갈 때만 보이는 속도선
+  $("speedLines").setAttribute("opacity", calmMotion ? 0 : clamp((speed - 15) / 90, 0, 0.45));
+  for (const l of lines) {
+    l.y += Math.max(0, speed) * SCALE * 5 * dt;
+    if (l.y > 640) { l.y = -60; l.x = Math.random() * 1000; }
+    l.el.setAttribute("transform", `translate(${l.x} ${l.y})`);
+  }
+
+  // 글자와 게이지
+  $("altText").textContent = Math.floor(altitude).toLocaleString();
+  $("timeText").textContent = Math.ceil(ticksLeft / 10);
+  const signal = getSignal();
+  $("attText").textContent = signal.ready ? Math.round(attention) : "–";
+  $("medText").textContent = signal.ready ? Math.round(meditation) : "–";
+  $("attFill").style.transform = `scaleY(${signal.ready ? attention / 100 : 0})`;
+  $("medFill").style.transform = `scaleY(${signal.ready ? meditation / 100 : 0})`;
+  $("status").dataset.state = signal.state;
+  $("statusText").textContent = signal.text + (state === "ready" && signal.ready ? launchHint() : "");
+  $("realHelp").textContent = signal.help ?? "";
+}
+
+/* ═══ 10. 버튼, 설정, 키보드 ═══ */
+function updateButtons() {
+  const playing = state === "running" || state === "paused";
+  waiting = false;
+  $("startBtn").disabled = playing;
+  $("pauseBtn").disabled = !playing;
+  $("pauseBtn").textContent = state === "paused" ? "계속하기" : "일시정지";
+  // 경기 중에 규칙이 바뀌면 불공평하므로 잠근다
+  $("settings").disabled = $("testModeBtn").disabled = $("realModeBtn").disabled = playing;
+}
+function showSettings() {
+  $("targetInput").value = $("targetOut").value = settings.target;
+  $("powerInput").value = settings.power;
+  $("powerOut").value = Number(settings.power).toFixed(2);
+  $("averageCheck").checked = settings.average;
+  document.querySelectorAll('[name="seconds"]').forEach(r => { r.checked = Number(r.value) === settings.seconds; });
+  $("goalLine").style.bottom = settings.target + "%";
+  $("goalText").textContent = "목표 " + settings.target;
+}
+function changeSetting(key, value) {
+  settings[key] = value;
+  if (key === "target") { armed = false; holdTicks = 0; }      // 목표를 바꾸는 중에 갑자기 발사되지 않게
+  save("brainRocket.settings", settings);
+  showSettings();
+  if (key === "seconds") { resetGame(); showRecords(); }
+}
+function setMode(next) {
+  if (next === mode) return;
+  mode = next;
+  clearSamples();
+  $("testModeBtn").setAttribute("aria-pressed", mode === "test");
+  $("realModeBtn").setAttribute("aria-pressed", mode === "real");
+  $("testPanel").hidden = mode !== "test";
+  $("realPanel").hidden = mode !== "real";
+  if (mode === "real") connect(); else disconnect();
+  resetGame();
+  armed = mode === "real";                      // 헤드밴드를 처음 연결했을 때는 바로 발사할 수 있게
+  showRecords();
+}
+
+$("startBtn").onclick = startGame;
+$("pauseBtn").onclick = togglePause;
+$("resetBtn").onclick = resetGame;
+$("portBtn").hidden = !DIRECT || !navigator.serial;
+$("portBtn").onclick = choosePort;
+$("againBtn").onclick = () => $("resultDialog").close();
+$("resultDialog").onclose = () => { clearTimeout(nextTimer); resetGame(); };
+$("nameInput").oninput = () => { lastTyping = performance.now(); };
+$("nameInput").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+$("closeBtn").onclick = () => $("resultDialog").close();
+$("testModeBtn").onclick = () => { save("brainRocket.mode", "test"); setMode("test"); };
+$("realModeBtn").onclick = () => { save("brainRocket.mode", "real"); setMode("real"); };
+$("targetInput").oninput = e => changeSetting("target", Number(e.target.value));
+$("powerInput").oninput = e => changeSetting("power", Number(e.target.value));
+$("averageCheck").onchange = e => changeSetting("average", e.target.checked);
+document.querySelectorAll('[name="seconds"]').forEach(r => { r.onchange = () => changeSetting("seconds", Number(r.value)); });
+$("clearBtn").onclick = () => {
+  if (!confirm("오늘 기록을 모두 지울까요? 되돌릴 수 없어요.")) return;
+  save("brainRocket.records", { date: today(), lists: {} });
+  showRecords();
+};
+for (const name of ["att", "med"]) {
+  $(name + "Slider").oninput = e => {
+    $("autoCheck").checked = false;             // 손으로 움직이면 자동 시뮬레이션을 끈다
+    setSlider(name, Number(e.target.value));
+  };
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  if (mode !== "test" || $("resultDialog").open) return;
+  if (e.target.matches("input:not(#attSlider)")) return;       // 다른 입력칸에서는 원래 동작대로
+  e.preventDefault();
+  $("autoCheck").checked = false;
+  setSlider("att", Number($("attSlider").value) + (e.key === "ArrowUp" ? 5 : -5));
+});
+
+document.addEventListener("pointerup", openAudio);
+document.addEventListener("keyup", openAudio);
+
+// 다른 탭으로 가면 자동으로 일시정지하고, 돌아오면 저절로 이어서 한다
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && state === "running") { togglePause(); hiddenPause = true; }
+  else if (!document.hidden && state === "paused" && hiddenPause) togglePause();
+});
+
+/* ═══ 11. 시작! ═══ */
+// 이 화면이 열려 있는 동안 뇌파로켓.exe가 켜져 있게 한다 (닫으면 exe도 스스로 꺼진다)
+if (!DIRECT) new EventSource("/alive");
+let lastFrame = performance.now(), saved = 0;
+function frame(now) {
+  const passedMs = clamp(now - lastFrame, 0, 300);
+  lastFrame = now;
+  saved += passedMs;
+  while (saved >= TICK) { saved -= TICK; gameTick(); }         // 0.1초가 모일 때마다 한 번 계산
+  draw(passedMs / 1000);
+  requestAnimationFrame(frame);
+}
+showSettings();
+resetGame();
+showRecords();
+requestAnimationFrame(frame);
+autoConnect();
+</script>
+</body>
+</html>
